@@ -8,18 +8,24 @@ const fs = require('fs');
 const path = require('path');
 const { Document } = require('docx');
 const {
-  PAGE,
+  DOCUMENT_NUMBERING,
   heading1,
   heading2,
   bodyText,
-  bullet,
+  bulletList,
+  numberedList,
   mutedText,
   titleBlock,
   createTable,
   documentChrome,
+  pageProperties,
   saveDocument,
 } = require('../styles');
 const { validateTdd } = require('../schemas/tdd');
+
+const DATABASE_COLUMN_WIDTHS = [0.24, 0.26, 0.5];
+const API_COLUMN_WIDTHS = [0.14, 0.4, 0.46];
+const INTEGRATION_COLUMN_WIDTHS = [0.24, 0.38, 0.38];
 
 function purposeSummary(purpose) {
   return typeof purpose === 'string' ? purpose : purpose.summary;
@@ -34,12 +40,24 @@ function hasItems(value) {
 }
 
 /**
+ * Assigns sequential section numbers as optional sections are included or omitted.
+ * This keeps Error Handling and Security from jumping over a missing Integrations section.
+ */
+function createSectionNumberer() {
+  let sectionNumber = 0;
+  return (title) => {
+    sectionNumber += 1;
+    return `${sectionNumber}. ${title}`;
+  };
+}
+
+/**
  * Renders required bullet sections.
  * Empty confirmed content is marked To be confirmed instead of inventing rules.
  */
 function renderBulletSection(items) {
   if (!hasItems(items)) return [mutedText('To be confirmed')];
-  return items.map(bullet);
+  return bulletList(items);
 }
 
 /**
@@ -66,11 +84,10 @@ function renderWordFlows(processingFlow) {
   return flows.flatMap((flow, index) => {
     const blocks = [];
     if (flow.name) {
-      blocks.push(heading2(`${index + 1}. ${flow.name}`));
+      // Flow titles stay unnumbered so they do not collide with the step list.
+      blocks.push(heading2(flow.name));
     }
-    flow.steps.forEach((step, stepIndex) => {
-      blocks.push(bullet(`${stepIndex + 1}. ${step}`));
-    });
+    blocks.push(...numberedList(flow.steps, index));
     return blocks;
   });
 }
@@ -92,16 +109,17 @@ function markdownBullets(items) {
  * Optional Integrations and Security sections are omitted when not applicable.
  */
 function renderMarkdown(content) {
-  const lines = [`# ${content.title}`, '', '## 1. Purpose', '', purposeSummary(content.purpose)];
+  const nextSection = createSectionNumberer();
+  const lines = [`# ${content.title}`, '', `## ${nextSection('Purpose')}`, '', purposeSummary(content.purpose)];
 
   const objective = purposeObjective(content.purpose);
   if (objective) {
     lines.push('', objective);
   }
 
-  lines.push('', '## 2. Business Rules', '', markdownBullets(content.businessRules));
+  lines.push('', `## ${nextSection('Business Rules')}`, '', markdownBullets(content.businessRules));
 
-  lines.push('', '## 3. Database Design', '');
+  lines.push('', `## ${nextSection('Database Design')}`, '');
   if (hasItems(content.database)) {
     lines.push(
       markdownTable(
@@ -113,7 +131,7 @@ function renderMarkdown(content) {
     lines.push('To be confirmed');
   }
 
-  lines.push('', '## 4. API Design', '');
+  lines.push('', `## ${nextSection('API Design')}`, '');
   if (hasItems(content.apis)) {
     lines.push(
       markdownTable(
@@ -125,9 +143,9 @@ function renderMarkdown(content) {
     lines.push('To be confirmed');
   }
 
-  lines.push('', '## 5. Validation Rules', '', markdownBullets(content.validationRules));
+  lines.push('', `## ${nextSection('Validation Rules')}`, '', markdownBullets(content.validationRules));
 
-  lines.push('', '## 6. Processing Flow', '');
+  lines.push('', `## ${nextSection('Processing Flow')}`, '');
   const flows = normalizeFlows(content.processingFlow);
   if (!flows.length) {
     lines.push('To be confirmed');
@@ -145,7 +163,7 @@ function renderMarkdown(content) {
 
   // Omit Integrations when the implementation has no confirmed external dependency.
   if (hasItems(content.integrations)) {
-    lines.push('## 7. Integrations', '');
+    lines.push(`## ${nextSection('Integrations')}`, '');
     lines.push(
       markdownTable(
         ['Service', 'Communication', 'Purpose'],
@@ -155,11 +173,11 @@ function renderMarkdown(content) {
     lines.push('');
   }
 
-  lines.push('## 8. Error Handling', '', markdownBullets(content.errorHandling), '');
+  lines.push(`## ${nextSection('Error Handling')}`, '', markdownBullets(content.errorHandling), '');
 
   // Omit Security when no confirmed auth, access, or sensitive-data handling exists.
   if (hasItems(content.security)) {
-    lines.push('## 9. Security', '', markdownBullets(content.security), '');
+    lines.push(`## ${nextSection('Security')}`, '', markdownBullets(content.security), '');
   }
 
   return `${lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`;
@@ -177,79 +195,75 @@ async function generateTdd(content, outputPath) {
     throw err;
   }
 
+  const nextSection = createSectionNumberer();
+  const chrome = documentChrome({ title: content.title });
+
   const children = [
     ...titleBlock({
       title: content.title,
     }),
 
-    heading1('1. Purpose'),
+    heading1(nextSection('Purpose')),
     bodyText(purposeSummary(content.purpose)),
     ...(purposeObjective(content.purpose) ? [bodyText(purposeObjective(content.purpose))] : []),
 
-    heading1('2. Business Rules'),
+    heading1(nextSection('Business Rules')),
     ...renderBulletSection(content.businessRules),
 
-    heading1('3. Database Design'),
+    heading1(nextSection('Database Design')),
     ...(hasItems(content.database)
       ? [
           createTable(
             ['Table', 'Operation', 'Purpose'],
-            content.database.map((row) => [row.table, row.operation, row.purpose])
+            content.database.map((row) => [row.table, row.operation, row.purpose]),
+            { columnWidths: DATABASE_COLUMN_WIDTHS }
           ),
         ]
       : [mutedText('To be confirmed')]),
 
-    heading1('4. API Design'),
+    heading1(nextSection('API Design')),
     ...(hasItems(content.apis)
       ? [
           createTable(
             ['Method', 'Endpoint', 'Purpose'],
-            content.apis.map((api) => [api.method, api.endpoint, api.purpose])
+            content.apis.map((api) => [api.method, api.endpoint, api.purpose]),
+            { columnWidths: API_COLUMN_WIDTHS }
           ),
         ]
       : [mutedText('To be confirmed')]),
 
-    heading1('5. Validation Rules'),
+    heading1(nextSection('Validation Rules')),
     ...renderBulletSection(content.validationRules),
 
-    heading1('6. Processing Flow'),
+    heading1(nextSection('Processing Flow')),
     ...renderWordFlows(content.processingFlow),
   ];
 
   if (hasItems(content.integrations)) {
     children.push(
-      heading1('7. Integrations'),
+      heading1(nextSection('Integrations')),
       createTable(
         ['Service', 'Communication', 'Purpose'],
-        content.integrations.map((item) => [item.service, item.communication, item.purpose])
+        content.integrations.map((item) => [item.service, item.communication, item.purpose]),
+        { columnWidths: INTEGRATION_COLUMN_WIDTHS }
       )
     );
   }
 
-  children.push(heading1('8. Error Handling'), ...renderBulletSection(content.errorHandling));
+  children.push(heading1(nextSection('Error Handling')), ...renderBulletSection(content.errorHandling));
 
   if (hasItems(content.security)) {
-    children.push(heading1('9. Security'), ...renderBulletSection(content.security));
+    children.push(heading1(nextSection('Security')), ...renderBulletSection(content.security));
   }
 
   const doc = new Document({
-    ...documentChrome({ title: content.title }),
+    numbering: DOCUMENT_NUMBERING,
     sections: [
       {
-        properties: {
-          page: {
-            size: {
-              width: PAGE.width,
-              height: PAGE.height,
-            },
-            margin: {
-              top: PAGE.margin,
-              right: PAGE.margin,
-              bottom: PAGE.margin,
-              left: PAGE.margin,
-            },
-          },
-        },
+        // Footers belong on the section. The title header stays empty so it does not repeat on every page.
+        headers: chrome.headers,
+        footers: chrome.footers,
+        properties: pageProperties(),
         children,
       },
     ],
