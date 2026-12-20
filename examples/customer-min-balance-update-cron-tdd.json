@@ -1,0 +1,157 @@
+{
+  "title": "Customer Minimum Balance Update Cron",
+  "purpose": {
+    "summary": "This cron syncs each eligible Fastag customer minimum balance limit from LivQuick into customer.minimum_balance.",
+    "objective": "Keep the local minimum-balance value aligned with LivQuick so wallet alerts and balance checks use the current partner limit."
+  },
+  "businessRules": [
+    "The job code is UPDATE_CUST_MIN_BAL.",
+    "Only customers with an ACTIVE FASTAG customer_service enrollment and an ACTIVE LIVQUICK customer_service_vendor mapping are eligible.",
+    "Enrollment lookup also requires customer.bank_id = 2 so a multi-bank user contributes only the LivQuick Fastag account.",
+    "Eligible enrolled rows are processed only when customer.status = 1, user_id is not 1, and yap_entity_id is present and non-empty.",
+    "Customers are processed sequentially in yap_entity_id ascending order.",
+    "The LivQuick limit is read from result.addressDto.limit and stored on customer.minimum_balance.",
+    "A missing yap_entity_id is skipped. A failed LivQuick fetch does not update customer.minimum_balance.",
+    "Overall status is SUCCESS when every non-skipped customer succeeds, PARTIAL_SUCCESS when at least one succeeds and at least one fails, and FAILED otherwise.",
+    "When no eligible customers are found, the batch returns SUCCESS with zero counts.",
+    "The scheduled LivQuick suite runs customer import first, then this minimum-balance job, then customer balance sync.",
+    "If a previous LivQuick suite is still running, the next scheduled suite is skipped.",
+    "Manual execute treats SUCCESS and PARTIAL_SUCCESS as a successful job run.",
+    "targetDate, fromDate, and toDate are not supported for this job.",
+    "cron_jobs.cron_expression is stored as job metadata. The runtime schedule is defined in scheduler.js, not by reading that column."
+  ],
+  "database": [
+    {
+      "table": "customer",
+      "operation": "READ / UPDATE",
+      "purpose": "Reads eligible customer id and yap_entity_id, then writes minimum_balance from the LivQuick limit."
+    },
+    {
+      "table": "customer_service",
+      "operation": "READ",
+      "purpose": "Identifies users with ACTIVE FASTAG enrollment."
+    },
+    {
+      "table": "customer_service_vendor",
+      "operation": "READ",
+      "purpose": "Requires an ACTIVE LIVQUICK vendor mapping for the Fastag enrollment."
+    },
+    {
+      "table": "service",
+      "operation": "READ",
+      "purpose": "Resolves the FASTAG service catalog row by code."
+    },
+    {
+      "table": "vendor",
+      "operation": "READ",
+      "purpose": "Resolves the LIVQUICK vendor catalog row by code."
+    },
+    {
+      "table": "vendor_service",
+      "operation": "READ",
+      "purpose": "Confirms LIVQUICK is linked to FASTAG before enrollment lookup."
+    },
+    {
+      "table": "worker_threads",
+      "operation": "CREATE / READ / UPDATE",
+      "purpose": "Tracks each UPDATE_CUST_MIN_BAL run as running, completed, failed, or cancelled."
+    },
+    {
+      "table": "cron_jobs",
+      "operation": "READ / UPDATE",
+      "purpose": "Stores job metadata and updates last_run_at, is_running, and source for the run."
+    }
+  ],
+  "apis": [
+    {
+      "method": "GET",
+      "endpoint": "/cron-jobs",
+      "purpose": "List registered cron jobs, including UPDATE_CUST_MIN_BAL status"
+    },
+    {
+      "method": "POST",
+      "endpoint": "/cron-jobs/execute",
+      "purpose": "Manually run UPDATE_CUST_MIN_BAL"
+    },
+    {
+      "method": "POST",
+      "endpoint": "/cron-jobs/stop",
+      "purpose": "Mark a running UPDATE_CUST_MIN_BAL worker_threads row as cancelled"
+    },
+    {
+      "method": "PUT",
+      "endpoint": "/cron-jobs/update/:id",
+      "purpose": "Update cron job name, schedule metadata, status, or description"
+    }
+  ],
+  "validationRules": [
+    "POST /cron-jobs/execute requires jobCode",
+    "targetDate is rejected for customer minimum balance update",
+    "fromDate and toDate are rejected unless the job supports a date range; this job does not",
+    "A second run is rejected while worker_threads already has a running UPDATE_CUST_MIN_BAL row",
+    "LIVQUICK_API_URL must be defined before the batch starts",
+    "yapEntityId is required for a customer update; blank values are skipped",
+    "LivQuick response must include a non-empty result.addressDto.limit",
+    "POST /cron-jobs/stop requires jobCode and only cancels a currently running worker_threads row"
+  ],
+  "processingFlow": [
+    {
+      "name": "Scheduled LivQuick suite",
+      "steps": [
+        "scheduler.js starts livquickCrons at 04:00, 10:00, 14:30, 18:30, and 23:00 Asia/Kolkata",
+        "If isLivquickSuiteRunning is true, the suite exits without starting this job",
+        "importCustomerFromLivquick runs first",
+        "updateCustomerMinBal runs with triggerSource cron",
+        "updateCustomerBalance runs after the minimum-balance job"
+      ]
+    },
+    {
+      "name": "Manual execute",
+      "steps": [
+        "Admin calls POST /cron-jobs/execute with jobCode UPDATE_CUST_MIN_BAL",
+        "executeCronJobService loads the cron_jobs row and rejects targetDate",
+        "executeWiredImportCronJob rejects the request if the job is already running",
+        "updateCustomerMinBal runs with triggerSource manual",
+        "SUCCESS or PARTIAL_SUCCESS returns HTTP 200; FAILED returns HTTP 409"
+      ]
+    },
+    {
+      "name": "Minimum-balance batch",
+      "steps": [
+        "assertCronJobNotAlreadyRunning checks worker_threads for process_name UPDATE_CUST_MIN_BAL",
+        "A worker_threads row is created with status running",
+        "cron_jobs is updated with is_running true, last_run_at, and source",
+        "getEnrolledFastagCustomers loads ACTIVE FASTAG + LIVQUICK customers with bank_id 2",
+        "Customer.findAll keeps status 1, user_id not 1, and a non-empty yap_entity_id",
+        "For each customer, fetchCustomerMinBalanceLimit calls LivQuick fetchbyentityid",
+        "On success, Customer.update writes minimumBalance for that customer id",
+        "The batch derives SUCCESS, PARTIAL_SUCCESS, or FAILED from success and non-skipped counts",
+        "worker_threads is marked completed for SUCCESS or PARTIAL_SUCCESS, otherwise failed",
+        "cron_jobs is_running is set back to false"
+      ]
+    }
+  ],
+  "integrations": [
+    {
+      "service": "LivQuick",
+      "communication": "GET /Yappay/business-entity-manager/fetchbyentityid/{yapEntityId} on LIVQUICK_API_URL",
+      "purpose": "Fetch the customer minimum balance limit from result.addressDto.limit"
+    }
+  ],
+  "errorHandling": [
+    "Missing LIVQUICK_API_URL throws before customer processing and marks the run FAILED",
+    "A LivQuick HTTP error, empty response, exception payload, or missing limit fails that customer and continues the batch",
+    "A per-customer exception is logged, counted as failed, and does not stop remaining customers",
+    "If cron_jobs has no UPDATE_CUST_MIN_BAL row, last_run_at is not updated and a warning is logged",
+    "A fatal batch error marks worker_threads failed, stores error_message, clears is_running, and returns FAILED",
+    "Zero eligible customers returns SUCCESS and still completes the worker_threads run",
+    "POST /cron-jobs/stop marks the running worker_threads row cancelled and clears cron_jobs.is_running",
+    "The in-process customer loop does not check worker_threads cancellation, so a stop request does not interrupt remaining LivQuick calls",
+    "If a scheduled suite is still running at the next slot, the new suite is skipped"
+  ],
+  "security": [
+    "GET /cron-jobs, POST /cron-jobs/execute, POST /cron-jobs/stop, and PUT /cron-jobs/update/:id require isAuthenticated and isAdmin",
+    "LivQuick GET requests send TENANT LQFLEET and Content-Type application/json",
+    "LivQuick API logs redact nested secrets and PII before they are written to stdout"
+  ]
+}

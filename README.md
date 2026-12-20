@@ -12,7 +12,7 @@ npm install
 npm run generate:example
 ```
 
-Output lands in `output/` as both `.docx` and `.md`.
+Output lands in `output/` as a `.docx` file.
 
 ## Generate a document
 
@@ -115,7 +115,7 @@ Sample inputs:
 ```text
 doc-generator/
   examples/                 # sample JSON content
-  output/                   # generated .docx and .md (gitignored)
+  output/                   # generated .docx (gitignored)
   src/
     cli.js                  # command line entry
     index.js                # public API
@@ -130,7 +130,7 @@ Keep this folder in the workspace. Ask for a TDD; the agent should:
 
 1. Analyze the implementation and write a JSON content file under `examples/` (or a feature folder)
 2. Run `npm run generate -- --type tdd ...`
-3. Hand you the `.md` and `.docx` from `output/`
+3. Hand you the `.docx` from `output/`
 
 ## Add a new document type later
 

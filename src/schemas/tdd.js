@@ -1,5 +1,5 @@
 /**
- * Validates Technical Design Document JSON before Word/Markdown generation.
+ * Validates Technical Design Document JSON before Word generation.
  * Shape follows the current Cursor TDD rule so incomplete or invented
  * sections fail early instead of producing a non-matching document.
  */

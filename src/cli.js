@@ -102,13 +102,7 @@ async function main() {
       outputDir: args.out,
       fileName: args.name,
     });
-    // Generators now return both Word and Markdown paths for the TDD rule.
-    if (result && result.docxPath) {
-      console.log(`Generated: ${result.docxPath}`);
-      if (result.markdownPath) console.log(`Generated: ${result.markdownPath}`);
-    } else {
-      console.log(`Generated: ${result}`);
-    }
+    console.log(`Generated: ${result}`);
   } catch (err) {
     console.error(err.message);
     process.exit(1);
