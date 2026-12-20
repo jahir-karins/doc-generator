@@ -3,10 +3,12 @@
  * Register document types here so CLI and other callers share one entry point.
  */
 const path = require('path');
-const { generateBackendDesign } = require('./generators/backendDesign');
+const { generateTdd } = require('./generators/tdd');
 
 const GENERATORS = {
-  'backend-design': generateBackendDesign,
+  tdd: generateTdd,
+  // Alias keeps older generate commands working after the TDD contract switch.
+  'backend-design': generateTdd,
 };
 
 function listTypes() {
@@ -14,7 +16,7 @@ function listTypes() {
 }
 
 /**
- * Picks the right generator by type and writes a .docx under outputDir.
+ * Picks the right generator by type and writes TDD files under outputDir.
  * File name defaults to a slug of the document title when not provided.
  */
 async function generate({ type, content, outputDir = 'output', fileName }) {
@@ -33,8 +35,7 @@ async function generate({ type, content, outputDir = 'output', fileName }) {
   const finalName = fileName || `${safeTitle || type}.docx`;
   const outputPath = path.resolve(outputDir, finalName.endsWith('.docx') ? finalName : `${finalName}.docx`);
 
-  await generator(content, outputPath);
-  return outputPath;
+  return generator(content, outputPath);
 }
 
 module.exports = {

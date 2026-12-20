@@ -4,6 +4,8 @@ node_modules/
 # Generated documents
 output/
 *.docx
+*.md
+!README.md
 
 # Keep example outputs out of git; regenerate locally
 !examples/

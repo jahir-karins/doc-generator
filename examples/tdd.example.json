@@ -1,0 +1,81 @@
+{
+  "title": "Toll Adjustment Audit Module",
+  "purpose": {
+    "summary": "This module lets operators upload toll transaction files, normalize inconsistent headers, and audit adjustment transactions against expected business rules.",
+    "objective": "Produce a reliable audit result for each uploaded dataset without silently dropping incomplete source data."
+  },
+  "businessRules": [
+    "Each uploaded file creates one audit dataset batch.",
+    "Incoming column names are mapped through aliases to a canonical schema.",
+    "Unknown required columns fail the dataset early instead of dropping data.",
+    "Adjustment transactions are identified by txn type / remarks patterns.",
+    "Matching logic remains consistent across banks so audits stay comparable.",
+    "Audit runs are idempotent per uploaded dataset."
+  ],
+  "database": [
+    {
+      "table": "audit_datasets",
+      "operation": "CREATE / READ / UPDATE",
+      "purpose": "Stores one row per uploaded file or audit batch, including processing status."
+    },
+    {
+      "table": "audit_transactions",
+      "operation": "CREATE / READ / DELETE",
+      "purpose": "Stores normalized toll transactions for a dataset and supports reprocess replacement of derived audit flags."
+    }
+  ],
+  "apis": [
+    {
+      "method": "POST",
+      "endpoint": "/api/audit/datasets",
+      "purpose": "Upload a toll file and create a dataset for processing"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/audit/datasets/:id",
+      "purpose": "Fetch dataset status and summary counts"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/audit/datasets/:id/transactions",
+      "purpose": "List normalized transactions with filters"
+    },
+    {
+      "method": "POST",
+      "endpoint": "/api/audit/datasets/:id/reprocess",
+      "purpose": "Re-run audit rules on an existing dataset"
+    }
+  ],
+  "validationRules": [
+    "File type must be CSV or XLSX",
+    "Input files must contain a single header row",
+    "Required canonical columns must resolve after alias mapping",
+    "Amount must be a finite number",
+    "Duplicate txn_id within the same dataset is rejected"
+  ],
+  "processingFlow": [
+    {
+      "name": "Upload and audit",
+      "steps": [
+        "Client uploads a file to POST /api/audit/datasets",
+        "Service stores the raw file and creates an audit_datasets row with status PENDING",
+        "Parser normalizes headers using column aliases",
+        "Transactions are inserted into audit_transactions",
+        "Audit rules run and dataset status becomes COMPLETED or FAILED"
+      ]
+    },
+    {
+      "name": "Reprocess dataset",
+      "steps": [
+        "Client calls POST /api/audit/datasets/:id/reprocess",
+        "Service re-runs audit rules on the existing dataset",
+        "Derived audit flags are replaced; raw transaction rows remain unchanged"
+      ]
+    }
+  ],
+  "errorHandling": [
+    "Empty file or header-only file marks the dataset FAILED with a clear error",
+    "Partial alias match with missing required columns fails before insert",
+    "Concurrent uploads of the same file name are allowed; datasets remain independent"
+  ]
+}

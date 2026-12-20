@@ -1,0 +1,150 @@
+{
+  "title": "Wrong GPS Location Cron",
+  "purpose": {
+    "summary": "This module detects toll charges where the vehicle GPS location at reader time is far from the plaza, creates WRONG_GPS claim candidates in toll_rate_verify, and emails operational summaries so disputes can be raised.",
+    "objective": "Identify location mismatches for eligible debit transactions and feed confirmed WRONG_GPS candidates into the existing claim workflow."
+  },
+  "businessRules": [
+    "Only debit toll transactions of type NETC_CORPORATE_DEBIT or DEEMED_ACCEPTANCE_DEBIT with amount > 0 and a non-null RRN are eligible.",
+    "A transaction is prepared only when customer.gpsCheckingEnabled = 1 and the vehicle is linked to an active vehicle_gps group with a non-empty API URL.",
+    "Data prepare looks at T-2 in Asia/Kolkata so GPS provider history is available before validation.",
+    "A mismatch is defined as Haversine distance greater than 10,000 meters between toll plaza coordinates and GPS coordinates.",
+    "Within-threshold results do not create a claim. Outside-threshold results create or update a WRONG_GPS row in toll_rate_verify.",
+    "If toll_rate_verify already has the RRN as doubleDebit, the row is upgraded to WRONG_GPS. Other existing claim types are not duplicated.",
+    "WRONG_GPS claims feed the existing debit-adjustment workflow through toll_rate_verify.transaction_type = WRONG_GPS."
+  ],
+  "database": [
+    {
+      "table": "vehicle_toll_history",
+      "operation": "READ",
+      "purpose": "Source of T-2 debit transactions used by the prepare job."
+    },
+    {
+      "table": "customer",
+      "operation": "READ",
+      "purpose": "Eligibility gate through gps_checking_enabled."
+    },
+    {
+      "table": "vehicle",
+      "operation": "READ",
+      "purpose": "Links a vehicle to its GPS group through vehicle_gps_id."
+    },
+    {
+      "table": "vehicle_gps",
+      "operation": "CREATE / READ / UPDATE / DELETE",
+      "purpose": "Stores per-customer GPS API groups, including URL templates and optional tokens."
+    },
+    {
+      "table": "toll",
+      "operation": "CREATE / READ / UPDATE",
+      "purpose": "Plaza master used as the geo reference; missing latitude or longitude is backfilled from the transaction location."
+    },
+    {
+      "table": "temp_gps_check_data",
+      "operation": "CREATE / READ / UPDATE / DELETE",
+      "purpose": "Staging queue between prepare, GPS worker, email report, and retention cleanup."
+    },
+    {
+      "table": "toll_rate_verify",
+      "operation": "CREATE / READ / UPDATE",
+      "purpose": "Claim work queue. Wrong GPS inserts or upgrades transaction_type WRONG_GPS with location_check_details."
+    }
+  ],
+  "apis": [
+    {
+      "method": "GET",
+      "endpoint": "/vehicle-gps",
+      "purpose": "List GPS groups for admin or customer setup"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/vehicle-gps/vehicles",
+      "purpose": "List assignable vehicles when creating or editing a GPS group"
+    },
+    {
+      "method": "POST",
+      "endpoint": "/vehicle-gps",
+      "purpose": "Create a GPS group with URL template, optional token, vehicles, and status"
+    },
+    {
+      "method": "PUT",
+      "endpoint": "/vehicle-gps/:id",
+      "purpose": "Update GPS group credentials and vehicle assignments"
+    },
+    {
+      "method": "DELETE",
+      "endpoint": "/vehicle-gps/:id",
+      "purpose": "Delete a GPS group"
+    }
+  ],
+  "validationRules": [
+    "Prepare accepts only txnType NETC_CORPORATE_DEBIT or DEEMED_ACCEPTANCE_DEBIT",
+    "Prepare requires txnAmount > 0 and rrn IS NOT NULL",
+    "Prepare requires customer.gpsCheckingEnabled = 1",
+    "Prepare requires an active vehicle_gps group with a non-empty gps_api_baseurl",
+    "Prepare does not re-insert the same vehicle_toll_history_id",
+    "Worker rejects invalid latitude or longitude from the toll master or GPS API",
+    "Worker evaluates distance only when the provider response success flag is true",
+    "Vehicle GPS create/update requires groupName and gpsApiBaseurl; status is 0 or 1; (customer_id, group_name) is unique"
+  ],
+  "processingFlow": [
+    {
+      "name": "Data prepare",
+      "steps": [
+        "Daily cron calls startGpsLocationCheckDataPrepare()",
+        "Select T-2 vehicle_toll_history debit rows that match eligibility rules",
+        "Skip rows already present in temp_gps_check_data",
+        "Resolve or backfill toll latitude and longitude from the toll master",
+        "Insert temp_gps_check_data with gps_api_call_status = 1 and snapshotted API credentials",
+        "Email the prepare summary, including failed inserts when any exist"
+      ]
+    },
+    {
+      "name": "GPS location check worker",
+      "steps": [
+        "Cron startGpsLocationCheck() loads pending temp rows in batches of 50 with max 5 concurrent API calls",
+        "Substitute {{vehicle_no}} and {{date_time}} in the provider URL and call the GPS API",
+        "Parse latitude and longitude, then compute Haversine distance to the toll coordinates",
+        "If distance is within 10 km, set gps_verification_result = 1 and create no claim",
+        "If distance is outside 10 km, set gps_verification_result = 2 and create or upgrade WRONG_GPS in toll_rate_verify",
+        "When the queue empties, trigger the current-day GPS location report"
+      ]
+    },
+    {
+      "name": "Email report and cleanup",
+      "steps": [
+        "Select temp rows for the report window where email_report_processed_at IS NULL",
+        "Mark included rows processed and count within-threshold, outside-threshold, API errors, and claim insert failures",
+        "Email the operational summary with an Excel attachment of exception rows",
+        "Delete temp_gps_check_data rows older than about 10 days"
+      ]
+    }
+  ],
+  "integrations": [
+    {
+      "service": "Customer GPS provider API",
+      "communication": "HTTP GET using the vehicle_gps URL template and optional token header",
+      "purpose": "Fetch vehicle latitude and longitude at transaction reader time"
+    },
+    {
+      "service": "Daily reconcile email",
+      "communication": "Configured email send with optional Excel attachment",
+      "purpose": "Notify operations of prepare failures, GPS API errors, and failed claim inserts"
+    }
+  ],
+  "errorHandling": [
+    "No pending temp rows causes the worker to exit without sending a report for that run",
+    "GPS API false, error, or timeout sets gps_verification_result = 0 and includes the row in the exception email",
+    "Missing toll coordinates are backfilled from the transaction location; invalid numbers skip claim creation",
+    "Provider longitude returned as long is normalized before distance calculation",
+    "An existing non-doubleDebit and non-wrongReturn claim is not duplicated; the temp row records the failure message",
+    "Existing doubleDebit is upgraded to WRONG_GPS with location details",
+    "Report cron skips mail while pending GPS API rows remain",
+    "Prepare validation or database failures are counted and attached as Excel to the prepare notification"
+  ],
+  "security": [
+    "GPS provider credentials are stored on vehicle_gps and snapshotted into temp_gps_check_data at prepare time",
+    "When a token is configured, the worker sends it in the provider header; the default header name is X-AT-AccessToken when the name is empty",
+    "GPS checking runs only for customers with gpsCheckingEnabled = 1"
+  ]
+}

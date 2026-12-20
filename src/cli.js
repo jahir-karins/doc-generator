@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * CLI for generating Word design docs from JSON content files.
- * Usage: npm run generate -- --type backend-design --input path/to/content.json --out output
+ * CLI for generating Technical Design Documents from JSON content files.
+ * Usage: npm run generate -- --type tdd --input path/to/content.json --out output
  */
 const fs = require('fs');
 const path = require('path');
@@ -9,7 +9,7 @@ const { generate, listTypes } = require('./index');
 
 function printHelp() {
   console.log(`
-doc-generator — generate Word (.docx) design documents
+doc-generator — generate Technical Design Documents
 
 Usage:
   node src/cli.js --type <type> --input <file.json> [--out <dir>] [--name <file.docx>]
@@ -22,7 +22,7 @@ Options:
   --help, -h     Show help
 
 Examples:
-  npm run generate -- --type backend-design --input examples/backend-design.example.json
+  npm run generate -- --type tdd --input examples/tdd.example.json
   npm run generate:example
 `);
 }
@@ -96,13 +96,19 @@ async function main() {
   }
 
   try {
-    const outputPath = await generate({
+    const result = await generate({
       type: args.type,
       content,
       outputDir: args.out,
       fileName: args.name,
     });
-    console.log(`Generated: ${outputPath}`);
+    // Generators now return both Word and Markdown paths for the TDD rule.
+    if (result && result.docxPath) {
+      console.log(`Generated: ${result.docxPath}`);
+      if (result.markdownPath) console.log(`Generated: ${result.markdownPath}`);
+    } else {
+      console.log(`Generated: ${result}`);
+    }
   } catch (err) {
     console.error(err.message);
     process.exit(1);

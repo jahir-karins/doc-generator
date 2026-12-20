@@ -1,6 +1,8 @@
 # doc-generator
 
-Generate branded Word (`.docx`) design documents from structured JSON.
+Generate Technical Design Documents from structured JSON.
+
+The content contract and section order follow the current Cursor **Technical Design Document (TDD)** rule.
 
 ## Quick start
 
@@ -10,119 +12,125 @@ npm install
 npm run generate:example
 ```
 
-Output lands in `output/`.
+Output lands in `output/` as both `.docx` and `.md`.
 
 ## Generate a document
 
 1. Copy the example JSON and fill your content:
 
 ```bash
-cp examples/backend-design.example.json examples/my-feature.json
+cp examples/tdd.example.json examples/my-feature.json
 ```
 
 2. Run:
 
 ```bash
-npm run generate -- --type backend-design --input examples/my-feature.json --out output
+npm run generate -- --type tdd --input examples/my-feature.json --out output
 ```
 
 Optional file name:
 
 ```bash
-npm run generate -- --type backend-design --input examples/my-feature.json --out output --name my-feature-design.docx
+npm run generate -- --type tdd --input examples/my-feature.json --out output --name my-feature-tdd.docx
 ```
 
 ## Supported types
 
 | Type | Purpose |
 |------|---------|
-| `backend-design` | Backend design doc aligned with Cursor rule sections |
+| `tdd` | Technical Design Document aligned with the current TDD rule |
+| `backend-design` | Alias of `tdd` for older generate commands |
 
-## Content contract (`backend-design`)
+## Content contract (`tdd`)
 
-Sections match the Cursor **Create a Backend Design Document** rule:
+Document only behavior confirmed by the implementation. If something cannot be confirmed, use `To be confirmed`.
 
-1. Overview  
-2. Database Design  
-3. APIs (purpose + request fields + response + errors)  
-4. Data Mapping (create / update / external)  
-5. Core Flows  
-6. Core Business Logic  
-7. Validations and Error Handling  
+Required sections:
+
+1. Purpose  
+2. Business Rules  
+3. Database Design (`Table | Operation | Purpose`)  
+4. API Design (`Method | Endpoint | Purpose`)  
+5. Validation Rules  
+6. Processing Flow  
+7. Error Handling  
+
+Optional sections, omitted when not applicable:
+
+8. Integrations  
+9. Security  
+
+Do not include request/response schemas, full column lists, Configuration & Dependencies, or extra sections unless they are essential.
 
 ```json
 {
   "title": "Feature Name",
-  "subtitle": "Backend Design Document",
-  "module": "service-name",
-  "author": "Engineering",
-  "version": "1.0",
-  "overview": {
-    "problemStatement": "...",
-    "assumptions": ["..."]
+  "purpose": {
+    "summary": "What the feature/module does.",
+    "objective": "Primary objective."
   },
-  "database": {
-    "tables": [
-      {
-        "name": "table_name",
-        "purpose": "...",
-        "columns": [
-          { "name": "id", "type": "BIGINT", "constraints": "PK", "notes": "" }
-        ]
-      }
-    ]
-  },
+  "businessRules": ["Confirmed business rule"],
+  "database": [
+    {
+      "table": "table_name",
+      "operation": "CREATE / UPDATE / READ / DELETE",
+      "purpose": "Brief purpose"
+    }
+  ],
   "apis": [
     {
       "method": "POST",
-      "route": "/api/...",
-      "purpose": "...",
-      "requestFields": ["field (type, required)"],
-      "response": "{ success, data }",
-      "errors": ["400 — ..."]
+      "endpoint": "/api/example",
+      "purpose": "Brief purpose"
     }
   ],
-  "dataMapping": {
-    "create": [
-      { "sourceField": "requestField", "databaseColumn": "table.column", "notes": "" }
-    ],
-    "update": [],
-    "external": []
-  },
-  "coreFlows": [
-    { "name": "Flow name", "summary": "...", "steps": ["Step 1", "Step 2"] }
+  "validationRules": ["Required field, format, range, or duplicate check"],
+  "processingFlow": [
+    {
+      "name": "Flow name",
+      "steps": ["Start from the API or cron entry point", "Call the service", "Write the result"]
+    }
   ],
-  "coreLogic": [
-    { "title": "Rule name", "description": "..." }
+  "integrations": [
+    {
+      "service": "External service",
+      "communication": "HTTP endpoint or other method",
+      "purpose": "Why the integration exists"
+    }
   ],
-  "validationRules": ["..."],
-  "edgeCases": ["..."]
+  "errorHandling": ["How the failure is handled, logged, retried, or returned"],
+  "security": ["Confirmed authentication, authorization, or sensitive-data handling"]
 }
 ```
 
-Sample input that exercises every section: `examples/sample-backend-design.json`.
+`purpose` may also be a single string. `processingFlow` may be a flat array of step strings.
+
+Sample inputs:
+
+- `examples/tdd.example.json`
+- `examples/wrong-gps-cron-tdd.json`
 
 ## Project layout
 
 ```text
 doc-generator/
   examples/                 # sample JSON content
-  output/                   # generated .docx (gitignored)
+  output/                   # generated .docx and .md (gitignored)
   src/
     cli.js                  # command line entry
     index.js                # public API
     styles.js               # shared Word branding/layout
     schemas/                # content validation
-    generators/             # type → docx mappers
+    generators/             # type → document mappers
 ```
 
 ## Use with Cursor
 
-Keep this folder in the workspace. Ask for a design doc; the agent should:
+Keep this folder in the workspace. Ask for a TDD; the agent should:
 
-1. Write/update a JSON content file under `examples/` (or a feature folder)
-2. Run `npm run generate -- ...`
-3. Hand you the `.docx` from `output/`
+1. Analyze the implementation and write a JSON content file under `examples/` (or a feature folder)
+2. Run `npm run generate -- --type tdd ...`
+3. Hand you the `.md` and `.docx` from `output/`
 
 ## Add a new document type later
 
