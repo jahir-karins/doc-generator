@@ -71,7 +71,7 @@ const DOCUMENT_NUMBERING = {
               indent: { left: 420, hanging: 240 },
             },
             run: {
-              font: 'Calibri',
+              font: 'Aptos',
               size: 24,
             },
           },
@@ -91,7 +91,7 @@ const DOCUMENT_NUMBERING = {
               indent: { left: 420, hanging: 240 },
             },
             run: {
-              font: 'Calibri',
+              font: 'Aptos',
               size: 24,
             },
           },
@@ -113,7 +113,7 @@ function heading1(text) {
         text,
         bold: true,
         color: COLORS.primary,
-        font: 'Calibri',
+        font: 'Aptos',
         size: 30, // 15pt — slight bump over original 14pt
       }),
     ],
@@ -131,7 +131,7 @@ function heading2(text) {
         text,
         bold: true,
         color: COLORS.accent,
-        font: 'Calibri',
+        font: 'Aptos',
         size: 26, // 13pt
       }),
     ],
@@ -146,7 +146,7 @@ function bodyText(text) {
       new TextRun({
         text: text || '',
         color: COLORS.text,
-        font: 'Calibri',
+        font: 'Aptos',
         size: 24, // 12pt body
       }),
     ],
@@ -170,7 +170,7 @@ function bullet(text, { keepNext = false, keepLines = true } = {}) {
       new TextRun({
         text: text || '',
         color: COLORS.text,
-        font: 'Calibri',
+        font: 'Aptos',
         size: 24,
       }),
     ],
@@ -194,7 +194,7 @@ function numbered(text, { instance = 0, keepNext = false, keepLines = true } = {
       new TextRun({
         text: text || '',
         color: COLORS.text,
-        font: 'Calibri',
+        font: 'Aptos',
         size: 24,
       }),
     ],
@@ -238,7 +238,7 @@ function mutedText(text) {
         text,
         italics: true,
         color: COLORS.muted,
-        font: 'Calibri',
+        font: 'Aptos',
         size: 22, // 11pt
       }),
     ],
@@ -260,7 +260,7 @@ function titleBlock({ title }) {
           text: title,
           bold: true,
           color: COLORS.primary,
-          font: 'Calibri',
+          font: 'Aptos',
           size: 44, // 22pt
         }),
       ],
@@ -284,7 +284,7 @@ function cellParagraph(text, { bold = false, color = COLORS.text } = {}) {
         text: text == null ? '' : String(text),
         bold,
         color,
-        font: 'Calibri',
+        font: 'Aptos',
         size: 20, // 10pt table text
       }),
     ],
@@ -407,13 +407,13 @@ function documentChrome({ title } = {}) {
               new TextRun({
                 text: 'Page ',
                 color: COLORS.muted,
-                font: 'Calibri',
+                font: 'Aptos',
                 size: 18,
               }),
               new TextRun({
                 children: [PageNumber.CURRENT],
                 color: COLORS.muted,
-                font: 'Calibri',
+                font: 'Aptos',
                 size: 18,
               }),
             ],
